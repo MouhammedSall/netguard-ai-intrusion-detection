@@ -224,3 +224,4 @@ __marimo__/
 
 # Datasets (trop volumineux pour GitHub)
 data/*.csv
+models/*.joblib

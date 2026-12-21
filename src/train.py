@@ -1,10 +1,14 @@
 """NetGuard AI - Preparation des donnees et entrainement du modele."""
 from pathlib import Path
-
+import joblib
 import pandas as pd
 from sklearn.preprocessing import OrdinalEncoder
 
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+MODELS_DIR = DATA_DIR.parent / "models"
 
 # ATTENTION : les noms des fichiers UNSW-NB15 sont inverses par rapport a la
 # publication d'origine. Le fichier "testing-set" contient 175 341 lignes
@@ -54,12 +58,47 @@ def encoder_donnees(train, test, features):
     X_test[COLONNES_CATEGORIELLES] = encodeur.transform(X_test[COLONNES_CATEGORIELLES])
     return X_train, X_test, train["label"], test["label"], encodeur
 
+def entrainer_modele(X_train, y_train):
+    """Entraine un Random Forest : 200 arbres de decision qui votent."""
+    modele = RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1)
+    modele.fit(X_train, y_train)
+    return modele
+
+
+def evaluer_modele(modele, X_test, y_test):
+    """Affiche les metriques de classification sur le jeu de test."""
+    y_pred = modele.predict(X_test)
+    print("Accuracy  :", round(accuracy_score(y_test, y_pred), 4))
+    print("Precision :", round(precision_score(y_test, y_pred), 4))
+    print("Recall    :", round(recall_score(y_test, y_pred), 4))
+    print("F1-score  :", round(f1_score(y_test, y_pred), 4))
+    print("Matrice de confusion [[VN, FP], [FN, VP]] :")
+    print(confusion_matrix(y_test, y_pred))
+    return y_pred
+
+def rappel_par_categorie(test, y_pred):
+    """Part des attaques de chaque categorie detectees par le modele."""
+    df = test[["attack_cat", "label"]].copy()
+    df["prediction"] = y_pred
+    attaques = df[df["label"] == 1]
+    resultat = attaques.groupby("attack_cat")["prediction"].agg(["mean", "sum", "count"])
+    resultat.columns = ["rappel", "detectees", "total"]
+    print("Rappel par categorie d'attaque :")
+    print(resultat.sort_values("rappel").round(3))
+
+
+def sauvegarder_modele(modele, encodeur, features):
+    """Sauvegarde le modele, l'encodeur et la liste des colonnes avec Joblib."""
+    MODELS_DIR.mkdir(exist_ok=True)
+    chemin = MODELS_DIR / "netguard_rf.joblib"
+    joblib.dump({"modele": modele, "encodeur": encodeur, "features": features},
+                chemin, compress=3)
+    print("Modele sauvegarde :", chemin, "-", round(chemin.stat().st_size / 1e6, 1), "Mo")
 
 if __name__ == "__main__":
     train, test, features = charger_et_nettoyer()
     X_train, X_test, y_train, y_test, encodeur = encoder_donnees(train, test, features)
-    print("X_train :", X_train.shape, "| X_test :", X_test.shape)
-    print("Colonnes non numeriques restantes :",
-          list(X_train.select_dtypes(exclude="number").columns))
-    print("Valeurs inconnues (-1) dans le test :",
-          (X_test[COLONNES_CATEGORIELLES] == -1).sum().to_dict())
+    modele = entrainer_modele(X_train, y_train)
+    y_pred = evaluer_modele(modele, X_test, y_test)
+    rappel_par_categorie(test, y_pred)
+    sauvegarder_modele(modele, encodeur, features)
