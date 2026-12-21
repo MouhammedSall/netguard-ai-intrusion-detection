@@ -225,3 +225,4 @@ __marimo__/
 # Datasets (trop volumineux pour GitHub)
 data/*.csv
 models/*.joblib
+!data/echantillon_demo.csv
