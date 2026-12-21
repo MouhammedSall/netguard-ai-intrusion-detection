@@ -1,5 +1,9 @@
 """NetGuard AI - Preparation des donnees et entrainement du modele."""
 from pathlib import Path
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import seaborn as sns
 import joblib
 import pandas as pd
 from sklearn.preprocessing import OrdinalEncoder
@@ -9,6 +13,7 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precisio
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 MODELS_DIR = DATA_DIR.parent / "models"
+RESULTS_DIR = DATA_DIR.parent / "results"
 
 # ATTENTION : les noms des fichiers UNSW-NB15 sont inverses par rapport a la
 # publication d'origine. Le fichier "testing-set" contient 175 341 lignes
@@ -85,6 +90,7 @@ def rappel_par_categorie(test, y_pred):
     resultat.columns = ["rappel", "detectees", "total"]
     print("Rappel par categorie d'attaque :")
     print(resultat.sort_values("rappel").round(3))
+    return resultat
 
 
 def sauvegarder_modele(modele, encodeur, features):
@@ -95,10 +101,51 @@ def sauvegarder_modele(modele, encodeur, features):
                 chemin, compress=3)
     print("Modele sauvegarde :", chemin, "-", round(chemin.stat().st_size / 1e6, 1), "Mo")
 
+def generer_figures(modele, X_train, y_test, y_pred, rappel):
+    """Enregistre trois figures dans results/ pour la presentation."""
+    RESULTS_DIR.mkdir(exist_ok=True)
+
+    # 1. Matrice de confusion
+    cm = confusion_matrix(y_test, y_pred)
+    plt.figure(figsize=(6, 5))
+    sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
+                xticklabels=["Normal", "Attaque"], yticklabels=["Normal", "Attaque"])
+    plt.xlabel("Prediction")
+    plt.ylabel("Realite")
+    plt.title("Matrice de confusion - Random Forest")
+    plt.tight_layout()
+    plt.savefig(RESULTS_DIR / "matrice_confusion.png", dpi=150)
+    plt.close()
+
+    # 2. Rappel par categorie d'attaque
+    r = rappel.sort_values("rappel")
+    plt.figure(figsize=(8, 5))
+    plt.barh(r.index, r["rappel"], color="steelblue")
+    for i, v in enumerate(r["rappel"]):
+        plt.text(v + 0.002, i, f"{v:.3f}", va="center")
+    plt.xlim(0.8, 1.02)
+    plt.xlabel("Rappel (attention : l'axe commence a 0,8)")
+    plt.title("Rappel par categorie d'attaque")
+    plt.tight_layout()
+    plt.savefig(RESULTS_DIR / "rappel_par_categorie.png", dpi=150)
+    plt.close()
+
+    # 3. Caracteristiques les plus importantes
+    imp = pd.Series(modele.feature_importances_, index=X_train.columns).sort_values().tail(15)
+    plt.figure(figsize=(8, 6))
+    plt.barh(imp.index, imp.values, color="darkorange")
+    plt.xlabel("Importance")
+    plt.title("15 caracteristiques les plus importantes")
+    plt.tight_layout()
+    plt.savefig(RESULTS_DIR / "importance_caracteristiques.png", dpi=150)
+    plt.close()
+    print("Figures enregistrees dans", RESULTS_DIR)
+
 if __name__ == "__main__":
     train, test, features = charger_et_nettoyer()
     X_train, X_test, y_train, y_test, encodeur = encoder_donnees(train, test, features)
     modele = entrainer_modele(X_train, y_train)
     y_pred = evaluer_modele(modele, X_test, y_test)
-    rappel_par_categorie(test, y_pred)
+    rappel = rappel_par_categorie(test, y_pred)
     sauvegarder_modele(modele, encodeur, features)
+    generer_figures(modele, X_train, y_test, y_pred, rappel)
