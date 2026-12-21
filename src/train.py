@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pandas as pd
+from sklearn.preprocessing import OrdinalEncoder
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -40,9 +41,25 @@ def charger_et_nettoyer():
     return train.reset_index(drop=True), test.reset_index(drop=True), features
 
 
+def encoder_donnees(train, test, features):
+    """Transforme proto, service et state en nombres (encodage ordinal).
+
+    L'encodeur apprend ses correspondances sur l'entrainement uniquement ;
+    les valeurs jamais vues a l'entrainement recoivent -1 dans le test.
+    """
+    encodeur = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
+    X_train = train[features].copy()
+    X_test = test[features].copy()
+    X_train[COLONNES_CATEGORIELLES] = encodeur.fit_transform(X_train[COLONNES_CATEGORIELLES])
+    X_test[COLONNES_CATEGORIELLES] = encodeur.transform(X_test[COLONNES_CATEGORIELLES])
+    return X_train, X_test, train["label"], test["label"], encodeur
+
+
 if __name__ == "__main__":
     train, test, features = charger_et_nettoyer()
-    print("Entrainement :", train.shape, train["label"].value_counts().to_dict())
-    print("Test         :", test.shape, test["label"].value_counts().to_dict())
-    print("Nombre de caracteristiques :", len(features))
-    
+    X_train, X_test, y_train, y_test, encodeur = encoder_donnees(train, test, features)
+    print("X_train :", X_train.shape, "| X_test :", X_test.shape)
+    print("Colonnes non numeriques restantes :",
+          list(X_train.select_dtypes(exclude="number").columns))
+    print("Valeurs inconnues (-1) dans le test :",
+          (X_test[COLONNES_CATEGORIELLES] == -1).sum().to_dict())
